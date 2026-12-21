@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Android / Gradle build artifacts & local config
+android-tablet-server/.gradle/
+android-tablet-server/.kotlin/
+android-tablet-server/build/
+android-tablet-server/app/build/
+android-tablet-server/local.properties
+*.iml
+.idea/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log

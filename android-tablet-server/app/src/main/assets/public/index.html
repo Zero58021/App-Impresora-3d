@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Kobra S1 Hub</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/icon.svg" alt="" class="brand-icon" />
+      <div class="brand-text">
+        <div class="brand-title">
+          <span id="printerName">Anycubic Kobra S1</span>
+          <span id="fwBadge" class="fw-badge" hidden></span>
+        </div>
+        <div class="conn-row">
+          <span id="connDot" class="conn-dot offline"></span>
+          <span id="connText">Conectando...</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="nav-pills" role="tablist">
+      <button id="btnTabMonitor" class="nav-pill active" role="tab">
+        <span>🖨️</span>
+        <span>Monitor</span>
+      </button>
+      <button id="btnTabFilaments" class="nav-pill" role="tab">
+        <span>🧵</span>
+        <span>Filamentos</span>
+        <span id="filamentsCountBadge" class="nav-count">0</span>
+      </button>
+    </div>
+
+    <div class="topbar-actions">
+      <div id="panelWallClock" class="wall-clock" hidden>--:--:--</div>
+      <button id="btnSoundToggle" class="btn btn-ghost btn-sm" title="Avisar con sonido al terminar">
+        <span class="btn-icon">🔔</span>
+        <span class="hide-mobile">Aviso</span>
+      </button>
+      <button id="btnPanelMode" class="btn btn-ghost btn-sm" title="Modo Panel para Lenovo Tab M10">
+        <span class="btn-icon">📺</span>
+        <span class="hide-mobile">Modo Tablet</span>
+      </button>
+      <button id="btnConnectModal" class="btn btn-primary-soft btn-sm">
+        <span class="btn-icon">📱</span>
+        <span>Móvil / 5G</span>
+      </button>
+      <button id="btnSettingsModal" class="btn btn-ghost btn-sm" title="Ajustes de impresora">
+        <span class="btn-icon">⚙️</span>
+        <span class="hide-mobile">Ajustes</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Printer Fault / Alert Banner -->
+  <div id="printerAlertBanner" class="alert-banner" hidden>
+    <div class="alert-banner-main">
+      <div class="alert-banner-icon" id="alertBannerIcon">⚠️</div>
+      <div class="alert-banner-body">
+        <div class="alert-banner-top">
+          <span id="alertCodeBadge" class="alert-code-badge">ERROR</span>
+          <strong id="alertTitle" class="alert-title">Aviso de impresora</strong>
+          <span id="alertTimeText" class="alert-time"></span>
+        </div>
+        <div id="alertHint" class="alert-hint"></div>
+        <div id="alertRawMsg" class="alert-raw" hidden></div>
+      </div>
+    </div>
+    <div class="alert-banner-actions">
+      <button id="btnAlertResume" class="btn btn-sm btn-primary" hidden>▶ Reanudar</button>
+      <button id="btnAlertDismiss" class="btn btn-sm btn-secondary">✕ Entendido</button>
+    </div>
+  </div>
+
+  <!-- VIEW 1: LIVE MONITOR -->
+  <main id="monitorView" class="dashboard">
+    <!-- Left / Top on mobile: Camera & 3D Preview -->
+    <section class="card camera-card">
+      <div class="card-head">
+        <div class="card-title-group">
+          <h2>Cámara en Directo</h2>
+          <span id="camStatusPill" class="pill pill-muted">En espera</span>
+        </div>
+        <div class="cam-controls">
+          <button id="btnToggleCamera" class="btn btn-sm btn-secondary">Pausar vídeo</button>
+          <button id="btnTogglePreview3d" class="btn btn-sm btn-ghost">Vista 3D</button>
+          <button id="btnLightToggle" class="btn btn-sm btn-ghost" title="Encender o apagar luz LED">💡 Luz</button>
+          <button id="btnSnapshot" class="btn btn-sm btn-ghost" title="Guardar foto">📸 Foto</button>
+          <button id="btnFullscreenCam" class="btn btn-sm btn-ghost" title="Pantalla completa">⛶</button>
+        </div>
+      </div>
+
+      <div id="viewportWrap" class="viewport-wrap">
+        <video id="cameraVideo" autoplay muted playsinline></video>
+
+        <div id="preview3dBox" class="preview-3d" hidden>
+          <img id="preview3dImg" alt="Vista previa de la pieza 3D" />
+          <div id="preview3dEmpty" class="preview-empty">Sin miniatura 3D disponible todavía</div>
+        </div>
+
+        <div id="camOverlay" class="cam-overlay" hidden>
+          <div class="spinner"></div>
+          <div id="camOverlayText">Conectando con la cámara de la impresora...</div>
+          <button id="btnRetryCam" class="btn btn-sm btn-primary">Reintentar ahora</button>
+        </div>
+      </div>
+
+      <div class="panel-temp-strip">
+        <div class="mini-stat">
+          <span class="mini-label">Boquilla</span>
+          <span id="stripNozzle" class="mini-val">--°C</span>
+        </div>
+        <div class="mini-stat">
+          <span class="mini-label">Cama</span>
+          <span id="stripBed" class="mini-val">--°C</span>
+        </div>
+        <div class="mini-stat">
+          <span class="mini-label">Ventiladores</span>
+          <span id="stripFans" class="mini-val">--%</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right / Hero Countdown + Telemetry + Controls -->
+    <section class="right-column">
+      <div class="card hero-card">
+        <div class="hero-top">
+          <div>
+            <span id="statusBadge" class="status-badge status-offline">Desconectada</span>
+            <div class="hero-label-row">
+              <span class="hero-label">Tiempo restante</span>
+              <button id="btnTimeModeToggle" class="time-mode-pill" type="button" title="Cambiar entre tiempo de pantalla total y estimación del motor G-code">Pantalla Total</button>
+            </div>
+            <div id="remainTimeBig" class="countdown-big">--</div>
+            <div id="etaText" class="eta-text">Calculando hora de finalización...</div>
+          </div>
+
+          <div class="progress-ring-wrap" aria-label="Progreso de impresión">
+            <svg class="progress-ring" viewBox="0 0 120 120">
+              <circle class="ring-bg" cx="60" cy="60" r="52" />
+              <circle id="ringFill" class="ring-fill" cx="60" cy="60" r="52" />
+            </svg>
+            <div class="ring-center">
+              <span id="progressPct" class="ring-pct">0%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="progress-bar-track">
+          <div id="progressBarFill" class="progress-bar-fill" style="width: 0%"></div>
+        </div>
+
+        <div class="hero-metrics">
+          <div class="metric-box">
+            <span class="metric-label">Capas</span>
+            <span id="layersText" class="metric-value">0 / 0</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Transcurrido / Total</span>
+            <span id="elapsedText" class="metric-value">--</span>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label">Filamento</span>
+            <span id="filamentUsedText" class="metric-value">--</span>
+          </div>
+        </div>
+
+        <div class="job-meta">
+          <div class="job-file-row">
+            <span class="job-file-label">Archivo:</span>
+            <span id="jobFilename" class="job-filename">Sin impresión activa</span>
+          </div>
+          <div id="sliceMeta" class="slice-meta" hidden></div>
+        </div>
+
+        <div class="active-filaments-bar">
+          <div class="active-filaments-head">
+            <span class="active-filaments-title">En la impresora ahora</span>
+            <div class="active-filaments-actions">
+              <button id="btnDeductUsed" class="btn btn-xs btn-secondary" hidden>Restar gasto</button>
+              <button id="btnQuickAssignFilament" class="btn btn-xs btn-ghost">Gestionar</button>
+            </div>
+          </div>
+          <div id="activeFilamentsPills" class="filament-pills"></div>
+        </div>
+
+        <div class="control-actions">
+          <button id="btnPauseResume" class="btn btn-amber btn-lg" disabled>
+            ⏸ Pausar
+          </button>
+          <button id="btnStopPrint" class="btn btn-danger btn-lg" disabled>
+            ⏹ Cancelar
+          </button>
+          <button id="btnRefresh" class="btn btn-ghost btn-lg" title="Actualizar estado ahora">
+            ↻
+          </button>
+        </div>
+      </div>
+
+      <!-- Temperatures & Fans Grid -->
+      <div class="telemetry-grid">
+        <div class="card stat-card">
+          <div class="stat-header">
+            <span class="stat-title">Boquilla (Hotend)</span>
+            <span id="nozzleHeatingTag" class="heat-tag" hidden>Calentando</span>
+          </div>
+          <div class="stat-main">
+            <span id="nozzleCurr" class="stat-big">0°C</span>
+            <span id="nozzleTarget" class="stat-sub">/ 0°C</span>
+          </div>
+          <div class="mini-bar"><div id="nozzleBar" class="mini-bar-fill nozzle"></div></div>
+        </div>
+
+        <div class="card stat-card">
+          <div class="stat-header">
+            <span class="stat-title">Cama Caliente</span>
+            <span id="bedHeatingTag" class="heat-tag" hidden>Calentando</span>
+          </div>
+          <div class="stat-main">
+            <span id="bedCurr" class="stat-big">0°C</span>
+            <span id="bedTarget" class="stat-sub">/ 0°C</span>
+          </div>
+          <div class="mini-bar"><div id="bedBar" class="mini-bar-fill bed"></div></div>
+        </div>
+
+        <div class="card stat-card stat-card-wide">
+          <div class="stat-header">
+            <span class="stat-title">Ventilación</span>
+            <span id="speedModeText" class="speed-pill">Modo Estándar</span>
+          </div>
+          <div class="fans-row">
+            <div class="fan-item">
+              <span class="fan-label">Capa</span>
+              <span id="fanPart" class="fan-val">0%</span>
+            </div>
+            <div class="fan-item">
+              <span class="fan-label">Auxiliar</span>
+              <span id="fanAux" class="fan-val">0%</span>
+            </div>
+            <div class="fan-item">
+              <span class="fan-label">Cámara</span>
+              <span id="fanBox" class="fan-val">0%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- VIEW 2: FILAMENT ORGANIZER -->
+  <main id="filamentsView" class="filaments-view" hidden>
+    <div class="filaments-summary">
+      <div class="card summary-card">
+        <span class="metric-label">Total bobinas</span>
+        <span id="statTotalSpools" class="summary-val">0</span>
+      </div>
+      <div class="card summary-card">
+        <span class="metric-label">Stock disponible</span>
+        <span id="statTotalGrams" class="summary-val">0 g</span>
+      </div>
+      <div class="card summary-card">
+        <span class="metric-label">Puestas en impresora</span>
+        <span id="statInPrinter" class="summary-val">0</span>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title-group">
+          <h2>Puestos ahora en la Anycubic Kobra S1</h2>
+        </div>
+        <div class="filaments-head-actions">
+          <input id="inputFilamentPhoto" type="file" accept="image/*" multiple hidden />
+          <button id="btnImportPhoto" class="btn btn-primary-soft btn-sm" type="button" title="Subir o pegar captura de pedido o foto de cajas">📷 Subir foto</button>
+          <button id="btnAiSettings" class="btn btn-ghost btn-sm" type="button" title="Configurar lectura inteligente con Gemini Vision">
+            <span id="aiStatusDot" class="ai-dot"></span>
+            <span id="aiBtnLabel">IA Foto</span>
+          </button>
+          <button id="btnNewFilamentTop" class="btn btn-primary btn-sm">+ Nuevo filamento</button>
+        </div>
+      </div>
+
+      <div id="photoDropZone" class="photo-drop-zone" role="button" tabindex="0">
+        <span>📷 Arrastra aquí una captura de tu pedido (o pulsa <kbd>Ctrl+V</kbd> para pegar) y las bobinas se añadirán solas</span>
+        <span class="photo-drop-link">Elegir foto</span>
+      </div>
+
+      <div id="photoImportStatus" class="photo-import-status" hidden>
+        <div id="photoImportLoading" class="photo-import-loading" hidden>
+          <div class="spinner spinner-sm"></div>
+          <span id="photoImportLoadingText">✨ Analizando foto e importando bobinas...</span>
+        </div>
+        <div id="photoImportResult" class="photo-import-result" hidden>
+          <div class="photo-import-result-head">
+            <strong id="photoImportResultText">✅ Bobinas añadidas automáticamente</strong>
+            <div class="photo-import-result-actions">
+              <button id="btnUndoPhotoImport" class="btn btn-xs btn-amber" type="button">↩ Deshacer</button>
+              <button id="btnCloseImportStatus" class="btn btn-xs btn-ghost" type="button" aria-label="Cerrar">✕</button>
+            </div>
+          </div>
+          <div id="photoImportChips" class="filament-pills"></div>
+        </div>
+      </div>
+
+      <div id="activeSpoolsGrid" class="spools-grid"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title-group">
+          <h2>Inventario de Filamentos</h2>
+        </div>
+        <div id="filamentFilters" class="filter-chips">
+          <button class="filter-chip active" data-filter="all">Todos</button>
+          <button class="filter-chip" data-filter="inPrinter">En impresora</button>
+          <button class="filter-chip" data-filter="stored">Guardados</button>
+          <button class="filter-chip" data-filter="PLA">PLA / PLA+</button>
+          <button class="filter-chip" data-filter="PETG">PETG</button>
+          <button class="filter-chip" data-filter="TPU">TPU</button>
+          <button class="filter-chip" data-filter="low">Poco stock (&lt;200g)</button>
+        </div>
+      </div>
+      <div id="inventoryGrid" class="spools-grid"></div>
+    </section>
+  </main>
+
+  <!-- Toast notifications -->
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- Modal: Add / Edit Filament -->
+  <div id="modalFilament" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="modalFilamentTitle">Nuevo Filamento</h3>
+        <button class="btn btn-ghost btn-sm close-modal" data-close="modalFilament">✕</button>
+      </div>
+
+      <form id="filamentForm">
+        <input type="hidden" id="filId" />
+        <div class="form-group">
+          <label for="filName">Nombre de la bobina</label>
+          <input id="filName" type="text" class="text-input" placeholder="Ej. PLA+ Negro Sunlu" required />
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="filMaterial">Material</label>
+            <select id="filMaterial" class="text-input">
+              <option value="PLA">PLA</option>
+              <option value="PLA+">PLA+</option>
+              <option value="PETG">PETG</option>
+              <option value="TPU">TPU</option>
+              <option value="ABS">ABS</option>
+              <option value="ASA">ASA</option>
+              <option value="Otro">Otro</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="filColorName">Nombre del color</label>
+            <input id="filColorName" type="text" class="text-input" placeholder="Ej. Negro Mate" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Color del filamento</label>
+          <div class="color-picker-row">
+            <input id="filColorHex" type="color" value="#1e293b" class="color-input" />
+            <div id="colorSwatches" class="color-swatches"></div>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="filGramsRemaining">Gramos actuales (g)</label>
+            <input id="filGramsRemaining" type="number" min="0" max="10000" step="1" class="text-input" value="1000" required />
+          </div>
+          <div class="form-group">
+            <label for="filGramsInitial">Peso bobina llena (g)</label>
+            <input id="filGramsInitial" type="number" min="1" max="10000" step="1" class="text-input" value="1000" required />
+            <div class="quick-weights">
+              <button type="button" class="btn btn-xs btn-ghost preset-weight" data-weight="250">250g</button>
+              <button type="button" class="btn btn-xs btn-ghost preset-weight" data-weight="500">500g</button>
+              <button type="button" class="btn btn-xs btn-ghost preset-weight" data-weight="1000">1kg</button>
+              <button type="button" class="btn btn-xs btn-ghost preset-weight" data-weight="2000">2kg</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="filSlot">¿Está puesto ahora en la impresora?</label>
+          <select id="filSlot" class="text-input">
+            <option value="none">No — Guardado en estantería / caja</option>
+            <option value="main">Sí — Bobina Principal</option>
+            <option value="1">Sí — Ranura 1 (ACE Pro)</option>
+            <option value="2">Sí — Ranura 2 (ACE Pro)</option>
+            <option value="3">Sí — Ranura 3 (ACE Pro)</option>
+            <option value="4">Sí — Ranura 4 (ACE Pro)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="filNotes">Notas (opcional, ej. temperaturas)</label>
+          <input id="filNotes" type="text" class="text-input" placeholder="Ej. 210°C / 55°C" />
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary close-modal" data-close="modalFilament">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar bobina</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Quick Slot Picker -->
+  <div id="modalSlotPicker" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Cargar filamento en la impresora</h3>
+        <button class="btn btn-ghost btn-sm close-modal" data-close="modalSlotPicker">✕</button>
+      </div>
+      <p class="hint" id="slotPickerLabel">Elige dónde vas a colocar esta bobina:</p>
+      <div class="slot-picker-grid">
+        <button class="btn btn-secondary slot-pick-btn" data-slot="main">Bobina Principal</button>
+        <button class="btn btn-secondary slot-pick-btn" data-slot="1">Ranura 1 (ACE)</button>
+        <button class="btn btn-secondary slot-pick-btn" data-slot="2">Ranura 2 (ACE)</button>
+        <button class="btn btn-secondary slot-pick-btn" data-slot="3">Ranura 3 (ACE)</button>
+        <button class="btn btn-secondary slot-pick-btn" data-slot="4">Ranura 4 (ACE)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirm Stop Print -->
+  <div id="modalStopConfirm" class="modal-backdrop" hidden>
+    <div class="modal">
+      <h3>⚠️ ¿Cancelar la impresión en curso?</h3>
+      <p>La impresora detendrá inmediatamente el trabajo actual y no se podrá reanudar desde este punto.</p>
+      <p class="modal-file" id="stopConfirmFilename"></p>
+      <div class="modal-actions">
+        <button id="btnCancelStop" class="btn btn-secondary">Volver</button>
+        <button id="btnConfirmStop" class="btn btn-danger">Sí, cancelar impresión</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: AI Photo Recognition Settings -->
+  <div id="modalAiSettings" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h3>✨ Lectura automática de fotos (Gemini Vision)</h3>
+        <button class="btn btn-ghost btn-sm close-modal" data-close="modalAiSettings">✕</button>
+      </div>
+
+      <div id="aiPendingPhotoNotice" class="tip-box" style="margin-top:0;margin-bottom:12px;" hidden>
+        📷 <strong>Foto lista para importar:</strong> guarda tu clave gratuita de Gemini y se añadirán tus bobinas automáticamente al instante.
+      </div>
+
+      <p class="hint">
+        Para leer capturas de pedidos con letra pequeña (como Winkle, Amazon o AliExpress) o fotos de cajas reales al instante, usa una clave <strong>100% gratuita</strong> de Google AI Studio. Se guarda en el servidor y funciona desde PC, Widget, Móvil y Tablet.
+      </p>
+
+      <ol class="steps-list" style="margin-bottom:14px;">
+        <li>Abre <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="ext-link">aistudio.google.com/apikey</a> con tu cuenta de Google.</li>
+        <li>Pulsa <strong>Crear clave de API</strong> (sin tarjeta ni costes).</li>
+        <li>Pégala aquí abajo y pulsa <strong>Guardar</strong>.</li>
+      </ol>
+
+      <div class="form-group" style="margin-top:0;">
+        <div class="ai-key-label-row">
+          <label for="inputGeminiKey" style="margin:0;">Clave de API de Gemini</label>
+          <span id="aiKeyCurrentStatus" class="pill">Sin configurar</span>
+        </div>
+        <div class="input-row" style="margin-top:6px;">
+          <input id="inputGeminiKey" type="password" placeholder="AIzaSy..." autocomplete="off" />
+          <button id="btnToggleGeminiKeyVis" class="btn btn-secondary btn-sm" type="button" title="Mostrar u ocultar clave">👁️</button>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnClearAiKey" type="button" class="btn btn-danger" hidden>Borrar clave</button>
+        <button type="button" class="btn btn-secondary close-modal" data-close="modalAiSettings">Cancelar</button>
+        <button id="btnSaveAiKey" type="button" class="btn btn-primary">Guardar clave</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Connect Mobile / Tablet / 5G -->
+  <div id="modalConnect" class="modal-backdrop" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3 id="connectModalTitle">📱 Conectar Dispositivos y 5G</h3>
+        <button class="btn btn-ghost btn-sm close-modal" data-close="modalConnect">✕</button>
+      </div>
+
+      <div id="androidBatteryBox" class="tip-box battery-box" hidden>
+        <div>
+          🔋 <strong>Importante en esta Tablet:</strong> Permite que la app funcione sin restricciones de batería para que el servidor siga dando servicio a tu móvil aunque apagues la pantalla.
+        </div>
+        <button id="btnRequestBatteryOpt" class="btn btn-sm btn-primary" style="margin-top:8px;">
+          Permitir sin restricciones de batería
+        </button>
+      </div>
+
+      <div class="connect-section">
+        <h4 id="connectLanHeading">1. En casa (sin cambiar de Wi-Fi)</h4>
+        <p class="hint" id="connectLanHint">
+          Abre este enlace en el navegador de tu <strong>Samsung Galaxy A35</strong> o <strong>PC</strong>.
+        </p>
+
+        <div class="qr-grid">
+          <div class="qr-card">
+            <div class="qr-title" id="qrLanTitle">Móvil / PC (Wi-Fi casa)</div>
+            <div id="qrLanBox" class="qr-svg-box"></div>
+            <div class="url-copy-row">
+              <code id="lanUrlText">Cargando...</code>
+              <button id="btnCopyLan" class="btn btn-sm btn-secondary">Copiar</button>
+            </div>
+          </div>
+
+          <div class="qr-card">
+            <div class="qr-title">Modo Panel Fijo (Tablet)</div>
+            <div id="qrPanelBox" class="qr-svg-box"></div>
+            <div class="url-copy-row">
+              <code id="panelUrlText">Cargando...</code>
+              <button id="btnCopyPanel" class="btn btn-sm btn-secondary">Copiar</button>
+            </div>
+          </div>
+        </div>
+
+        <p id="winFirewallTip" class="tip-box">
+          💡 <strong>Si el móvil o tablet no carga la página desde este PC:</strong> haz doble clic en
+          <code>Abrir Puerto Firewall (Admin).bat</code> dentro de la carpeta del proyecto.
+        </p>
+      </div>
+
+      <div class="connect-section">
+        <h4>2. Fuera de casa con datos 5G (Samsung Galaxy A35)</h4>
+        <div id="tailscaleActiveBox" hidden>
+          <p class="hint ok-text">✅ Tailscale está activo en este servidor. Con Tailscale activado en tu Samsung A35 podrás ver la impresora, filamentos y cámara por 5G desde cualquier lugar:</p>
+          <div class="qr-card qr-card-single">
+            <div id="qrTsBox" class="qr-svg-box"></div>
+            <div class="url-copy-row">
+              <code id="tsUrlText"></code>
+              <button id="btnCopyTs" class="btn btn-sm btn-secondary">Copiar</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="tailscaleSetupBox" hidden>
+          <p class="hint" id="tailscaleSetupHint">
+            Instala <strong>Tailscale</strong> desde Google Play en la <strong>Lenovo Tab M10</strong> y en tu <strong>Samsung Galaxy A35</strong> con la misma cuenta para conectarte por 5G sin tocar routers ni usar la nube de Anycubic.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Settings & Subnet Scanner -->
+  <div id="modalSettings" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h3>⚙️ Ajustes de Impresora</h3>
+        <button class="btn btn-ghost btn-sm close-modal" data-close="modalSettings">✕</button>
+      </div>
+
+      <div class="form-group">
+        <label for="inputPrinterIp">IP de la Anycubic Kobra S1 (Wi-Fi de la cocina)</label>
+        <div class="input-row">
+          <input id="inputPrinterIp" type="text" placeholder="192.168.10.66" />
+          <button id="btnSaveIp" class="btn btn-primary">Guardar</button>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="inputSubnet">Buscar automáticamente si el router cambia la IP</label>
+        <div class="input-row">
+          <input id="inputSubnet" type="text" value="192.168.10" placeholder="192.168.10" />
+          <button id="btnScanSubnet" class="btn btn-secondary">Buscar</button>
+        </div>
+        <div id="scanResults" class="scan-results"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/vendor/mpegts.js"></script>
+  <script src="/vendor/qrcode.js"></script>
+  <script src="/filamentParser.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

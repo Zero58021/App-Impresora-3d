@@ -1,0 +1,14 @@
+{
+  "name": "kobra-s1-monitor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Monitor y control local multi-dispositivo para Anycubic Kobra S1 en Modo LAN",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "mpegts.js": "^1.8.2",
+    "mqtt": "^5.17.0",
+    "qrcode": "^1.5.4"
+  }
+}
