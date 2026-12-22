@@ -1,0 +1,22 @@
+[Unit]
+Description=Kobra S1 Monitor - Comprobador de actualizaciones desde GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__APP_DIR__
+Environment="HOME=__USER_HOME__"
+Environment="KOBRA_APP_DIR=__APP_DIR__"
+Environment="KOBRA_BRANCH=__BRANCH__"
+Environment=NODE_OPTIONS=--max-old-space-size=128
+ExecStart=/bin/bash "__APP_DIR__/deploy/raspberry-pi/update.sh"
+Nice=10
+IOSchedulingClass=idle
+MemoryAccounting=yes
+MemoryHigh=160M
+MemoryMax=200M
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kobra-s1-updater

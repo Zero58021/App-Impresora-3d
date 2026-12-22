@@ -1,0 +1,27 @@
+[Unit]
+Description=Kobra S1 Monitor (Servidor 24/7 para Anycubic Kobra S1)
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__APP_DIR__
+Environment=NODE_ENV=production
+Environment="KOBRA_DATA_DIR=__DATA_DIR__"
+Environment=KOBRA_HOST_DEVICE=raspberry-pi
+Environment=PORT=__PORT__
+ExecStart=__NODE_BIN__ --max-old-space-size=128 "__APP_DIR__/src/server.js"
+Restart=always
+RestartSec=5
+MemoryAccounting=yes
+MemoryHigh=160M
+MemoryMax=200M
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kobra-s1
+
+[Install]
+WantedBy=multi-user.target

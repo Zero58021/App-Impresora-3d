@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const crypto = require('node:crypto');
 const QRCode = require('qrcode');
 
 const { AnycubicLanClient } = require('./anycubicClient');
@@ -12,24 +13,75 @@ const FilamentParser = require('../public/filamentParser');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
-const CONFIG_PATH = path.join(ROOT_DIR, 'config.json');
-const FILAMENTS_PATH = path.join(ROOT_DIR, 'filaments.json');
-const AI_SETTINGS_PATH = path.join(ROOT_DIR, 'ai_settings.json');
+const DATA_DIR = process.env.KOBRA_DATA_DIR
+  ? path.resolve(process.env.KOBRA_DATA_DIR)
+  : ROOT_DIR;
+
+function resolveDataFile(filename, seedFromRoot = false) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const target = path.join(DATA_DIR, filename);
+  if (seedFromRoot && DATA_DIR !== ROOT_DIR && !fs.existsSync(target)) {
+    const seed = path.join(ROOT_DIR, filename);
+    if (fs.existsSync(seed)) {
+      fs.copyFileSync(seed, target);
+    }
+  }
+  return target;
+}
+
+const CONFIG_PATH = resolveDataFile('config.json', true);
+const FILAMENTS_PATH = resolveDataFile('filaments.json', true);
+const AI_SETTINGS_PATH = resolveDataFile('ai_settings.json', true);
+
+function detectHostDevice() {
+  const override = String(process.env.KOBRA_HOST_DEVICE || '').trim();
+  if (override) return override;
+  if (process.platform === 'linux') {
+    try {
+      const model = fs.readFileSync('/proc/device-tree/model', 'utf8');
+      if (/raspberry\s*pi/i.test(model)) return 'raspberry-pi';
+    } catch {
+      // not available
+    }
+    return 'linux';
+  }
+  return 'pc';
+}
+
+function computeUiVersion() {
+  const hash = crypto.createHash('sha256');
+  const files = ['index.html', 'app.js', 'styles.css', 'filamentParser.js', 'sw.js'];
+  for (const rel of files) {
+    const full = path.join(PUBLIC_DIR, rel);
+    try {
+      if (fs.existsSync(full)) {
+        hash.update(rel);
+        hash.update(fs.readFileSync(full));
+      }
+    } catch {
+      // ignore missing/unreadable files
+    }
+  }
+  return hash.digest('hex').slice(0, 12);
+}
+
+const HOST_DEVICE = detectHostDevice();
+const UI_VERSION = computeUiVersion();
 
 function loadConfig() {
   const defaults = { printerIp: '192.168.10.66', port: 3456 };
+  let raw = {};
   try {
     if (fs.existsSync(CONFIG_PATH)) {
-      const raw = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-      return {
-        printerIp: raw.printerIp || defaults.printerIp,
-        port: Number(raw.port) || defaults.port
-      };
+      raw = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
     }
   } catch {
     // fallback to defaults
   }
-  return defaults;
+  return {
+    printerIp: raw.printerIp || defaults.printerIp,
+    port: Number(process.env.PORT) || Number(raw.port) || defaults.port
+  };
 }
 
 const MIME_TYPES = {
@@ -115,12 +167,20 @@ function getNetworkInfo(port, printerIp) {
       if (isPrivateLanIp(ip)) {
         const isVirtual =
           ip.startsWith('192.168.56.') ||
-          /virtualbox|vbox|vmware|hyper-v|vethernet|wsl|docker/i.test(name);
+          /virtualbox|vbox|vmware|hyper-v|vethernet|wsl|docker/i.test(name) ||
+          /^veth|^br-|^virbr|^tun|^tap/i.test(name);
         if (isVirtual) continue;
 
         let priority = 10;
-        if (/wi-?fi|wlan|wireless/i.test(name)) priority = 1;
-        else if (/ethernet/i.test(name)) priority = 2;
+        const isWifi = /^wl|wi-?fi|wlan|wireless/i.test(name);
+        const isEth = /^eth|^en[opxs]|ethernet/i.test(name);
+        if (process.platform === 'linux') {
+          if (isEth) priority = 1;
+          else if (isWifi) priority = 2;
+        } else {
+          if (isWifi) priority = 1;
+          else if (isEth) priority = 2;
+        }
 
         lanCandidates.push({
           name,
@@ -137,6 +197,7 @@ function getNetworkInfo(port, printerIp) {
 
   return {
     port,
+    hostname: os.hostname(),
     printerIp,
     primaryLanUrl: lanUrls[0] || `http://localhost:${port}`,
     lanUrls,
@@ -171,27 +232,41 @@ const filamentStore = new FilamentStore(FILAMENTS_PATH);
 const photoImporter = new FilamentPhotoImporter(AI_SETTINGS_PATH);
 const sseClients = new Set();
 
+const SSE_MAX_BUFFER_BYTES = 512 * 1024;
+
 function buildFullState() {
   return {
     ...anycubicClient.getState(),
     filaments: filamentStore.list(),
     hasGeminiKey: photoImporter.getSettingsInfo().hasGeminiKey,
-    hostDevice: 'pc',
+    hostDevice: HOST_DEVICE,
+    uiVersion: UI_VERSION,
     serverTime: Date.now()
   };
+}
+
+function dropSseClient(res) {
+  sseClients.delete(res);
+  if (res && !res.destroyed) {
+    try {
+      res.destroy();
+    } catch {
+      // ignore
+    }
+  }
 }
 
 function broadcastState() {
   const payload = `data: ${JSON.stringify(buildFullState())}\n\n`;
   for (const res of Array.from(sseClients)) {
-    if (res.destroyed || res.writableEnded) {
-      sseClients.delete(res);
+    if (res.destroyed || res.writableEnded || res.writableLength > SSE_MAX_BUFFER_BYTES) {
+      dropSseClient(res);
       continue;
     }
     try {
       res.write(payload);
     } catch {
-      sseClients.delete(res);
+      dropSseClient(res);
     }
   }
 }
@@ -201,14 +276,14 @@ filamentStore.on('change', broadcastState);
 
 const sseKeepAlive = setInterval(() => {
   for (const res of Array.from(sseClients)) {
-    if (res.destroyed || res.writableEnded) {
-      sseClients.delete(res);
+    if (res.destroyed || res.writableEnded || res.writableLength > SSE_MAX_BUFFER_BYTES) {
+      dropSseClient(res);
       continue;
     }
     try {
       res.write(': keepalive\n\n');
     } catch {
-      sseClients.delete(res);
+      dropSseClient(res);
     }
   }
 }, 15000);
@@ -218,6 +293,26 @@ const server = http.createServer(async (req, res) => {
   const pathname = urlObj.pathname;
 
   try {
+    if (req.method === 'GET' && pathname === '/api/health') {
+      const mem = process.memoryUsage();
+      const toMB = (bytes) => Math.round((bytes / (1024 * 1024)) * 10) / 10;
+      sendJson(res, 200, {
+        ok: true,
+        hostDevice: HOST_DEVICE,
+        uiVersion: UI_VERSION,
+        uptimeSec: Math.floor(process.uptime()),
+        printerConnected: Boolean(anycubicClient.state?.connected),
+        sseClients: sseClients.size,
+        cameraClients: flvRelay.clients.size,
+        memoryMB: {
+          rss: toMB(mem.rss),
+          heapUsed: toMB(mem.heapUsed),
+          heapTotal: toMB(mem.heapTotal)
+        }
+      });
+      return;
+    }
+
     if (req.method === 'GET' && pathname === '/api/state') {
       sendJson(res, 200, buildFullState());
       return;
@@ -418,7 +513,12 @@ const server = http.createServer(async (req, res) => {
         res.end('Acceso denegado');
         return;
       }
-      const cacheHdr = relPath.startsWith('vendor/') ? 'public, max-age=86400' : 'no-cache';
+      const cacheHdr =
+        relPath === 'sw.js'
+          ? 'no-store, no-cache, must-revalidate'
+          : relPath.startsWith('vendor/')
+            ? 'public, max-age=86400'
+            : 'no-cache, must-revalidate';
       serveStaticFile(res, resolved, cacheHdr);
       return;
     }
@@ -430,12 +530,18 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+server.keepAliveTimeout = 15000;
+server.headersTimeout = 20000;
+
 server.listen(config.port, '0.0.0.0', () => {
   const netInfo = getNetworkInfo(config.port, anycubicClient.printerIp);
-  console.log(`Kobra S1 Monitor escuchando en http://localhost:${config.port}`);
-  console.log(`Red local (mismo Wi-Fi que PC): ${netInfo.primaryLanUrl}`);
+  console.log(`Kobra S1 Monitor (${HOST_DEVICE}) escuchando en http://localhost:${config.port}`);
+  console.log(`Red local: ${netInfo.primaryLanUrl}`);
   if (netInfo.tailscaleUrl) {
     console.log(`Tailscale (5G fuera de casa): ${netInfo.tailscaleUrl}`);
+  }
+  if (DATA_DIR !== ROOT_DIR) {
+    console.log(`Datos persistentes: ${DATA_DIR}`);
   }
   console.log(`Conectando a impresora en ${anycubicClient.printerIp}...`);
   anycubicClient.connect();

@@ -204,6 +204,8 @@
   let prevStatus = null;
   let prevProgress = 0;
   let lastAlertId = null;
+  let initialUiVersion = null;
+  let reloadScheduled = false;
   let timeMode = localStorage.getItem('kobra_time_mode') === 'gcode' ? 'gcode' : 'screen';
 
   let mpegtsPlayer = null;
@@ -649,6 +651,16 @@
   }
 
   function renderState(s) {
+    if (s && s.uiVersion) {
+      if (!initialUiVersion) {
+        initialUiVersion = s.uiVersion;
+      } else if (s.uiVersion !== initialUiVersion && !reloadScheduled) {
+        reloadScheduled = true;
+        showToast('🔄 Nueva versión aplicada, recargando...', 4000);
+        setTimeout(() => window.location.reload(), 1200);
+      }
+    }
+
     currentState = s;
     renderPrinterAlert(s);
 
@@ -684,7 +696,14 @@
 
     if (s.connected) {
       els.connDot.className = 'conn-dot online';
-      const hostLabel = s.hostDevice === 'android-tablet' ? 'Tablet Hub' : 'Modo LAN';
+      const hostLabel =
+        s.hostDevice === 'android-tablet'
+          ? 'Tablet Hub'
+          : s.hostDevice === 'raspberry-pi'
+            ? 'Raspberry Pi'
+            : s.hostDevice === 'linux'
+              ? 'Servidor Linux'
+              : 'Modo LAN';
       els.connText.textContent = `Conectada · ${hostLabel} (${s.printerIp})`;
     } else {
       els.connDot.className = 'conn-dot offline';
@@ -1295,7 +1314,8 @@
     els.modalConnect.hidden = false;
 
     const isAndroidHost = currentState?.hostDevice === 'android-tablet';
-    els.winFirewallTip.hidden = isAndroidHost;
+    const isPiHost = currentState?.hostDevice === 'raspberry-pi' || currentState?.hostDevice === 'linux';
+    els.winFirewallTip.hidden = isAndroidHost || isPiHost;
     if (isAndroidHost) {
       els.connectModalTitle.textContent = '📱 Servidor activo en Lenovo Tab M10';
       els.connectLanHint.innerHTML =
@@ -1303,6 +1323,13 @@
       els.qrLanTitle.textContent = 'Samsung A35 / PC (Wi-Fi casa)';
       els.tailscaleSetupHint.innerHTML =
         'Instala <strong>Tailscale</strong> desde Google Play en la <strong>Lenovo Tab M10</strong> y en tu <strong>Samsung Galaxy A35</strong> con la misma cuenta para conectarte por 5G sin tocar routers ni usar la nube de Anycubic.';
+    } else if (isPiHost) {
+      els.connectModalTitle.textContent = '🍓 Servidor activo en Raspberry Pi';
+      els.connectLanHint.innerHTML =
+        'El servidor está corriendo <strong>24/7 en la Raspberry Pi</strong> (sin necesitar el PC). Abre este enlace en tu móvil, tablet o PC:';
+      els.qrLanTitle.textContent = 'Móvil / PC (Wi-Fi casa)';
+      els.tailscaleSetupHint.innerHTML =
+        'Ejecuta <code>sudo tailscale up</code> en la <strong>Raspberry Pi</strong> e inicia sesión en <strong>Tailscale</strong> en tu móvil o PC con la misma cuenta para conectarte desde cualquier lado sin abrir puertos.';
     } else {
       els.connectModalTitle.textContent = '📱 Conectar Dispositivos y 5G';
       els.connectLanHint.innerHTML =

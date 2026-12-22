@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kobra-s1-shell-v5';
+const CACHE_NAME = 'kobra-s1-shell-v6';
 const SHELL_ASSETS = [
   '/',
   '/styles.css',
@@ -31,8 +31,9 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET' || url.pathname.startsWith('/api/')) {
     return;
   }
+  const fetchOpts = url.pathname.startsWith('/vendor/') ? undefined : { cache: 'no-cache' };
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, fetchOpts)
       .then((response) => {
         if (response && response.status === 200) {
           const clone = response.clone();

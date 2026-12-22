@@ -1,5 +1,11 @@
 const http = require('node:http');
 
+const MAX_CLIENTS = 8;
+const MAX_PARSE_BUF_BYTES = 4 * 1024 * 1024;
+const MAX_TAG_DATA_BYTES = 2 * 1024 * 1024;
+const CLIENT_SOFT_BUFFER_BYTES = 1024 * 1024;
+const CLIENT_HARD_BUFFER_BYTES = 4 * 1024 * 1024;
+
 class FlvRelay {
   /**
    * Multiplexes one upstream Anycubic HTTP-FLV camera stream to multiple web clients.
@@ -23,6 +29,15 @@ class FlvRelay {
   }
 
   addClient(req, res) {
+    if (this.clients.size >= MAX_CLIENTS) {
+      res.writeHead(503, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store'
+      });
+      res.end('Demasiados clientes de cámara conectados');
+      return;
+    }
+
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
@@ -68,12 +83,35 @@ class FlvRelay {
     }
   }
 
+  dropClient(client) {
+    if (!this.clients.has(client)) return;
+    this.clients.delete(client);
+    if (client.res && !client.res.destroyed) {
+      try {
+        client.res.destroy();
+      } catch {
+        // ignore
+      }
+    }
+    if (this.clients.size === 0) {
+      this.scheduleIdleShutdown();
+    }
+  }
+
   safeWrite(client, buf) {
-    if (!client.res || client.res.destroyed || client.res.writableEnded) return false;
+    if (
+      !client.res ||
+      client.res.destroyed ||
+      client.res.writableEnded ||
+      client.res.writableLength > CLIENT_HARD_BUFFER_BYTES
+    ) {
+      this.dropClient(client);
+      return false;
+    }
     try {
       return client.res.write(buf);
     } catch {
-      this.clients.delete(client);
+      this.dropClient(client);
       return false;
     }
   }
@@ -237,6 +275,10 @@ class FlvRelay {
 
   handleUpstreamData(chunk) {
     this.parseBuf = Buffer.concat([this.parseBuf, chunk]);
+    if (this.parseBuf.length > MAX_PARSE_BUF_BYTES) {
+      this.handleUpstreamFailure();
+      return;
+    }
 
     if (!this.flvHeader) {
       if (this.parseBuf.length < 13) return;
@@ -247,7 +289,7 @@ class FlvRelay {
       this.flvHeader = Buffer.from(this.parseBuf.subarray(0, 13));
       this.parseBuf = this.parseBuf.subarray(13);
 
-      for (const client of this.clients) {
+      for (const client of Array.from(this.clients)) {
         if (!client.sentHeader) {
           this.safeWrite(client, this.flvHeader);
           client.sentHeader = true;
@@ -259,6 +301,10 @@ class FlvRelay {
       const tagType = this.parseBuf[0];
       const dataSize =
         (this.parseBuf[1] << 16) | (this.parseBuf[2] << 8) | this.parseBuf[3];
+      if (dataSize > MAX_TAG_DATA_BYTES) {
+        this.handleUpstreamFailure();
+        return;
+      }
       const totalTagLen = 11 + dataSize + 4;
 
       if (this.parseBuf.length < totalTagLen) {
@@ -266,7 +312,10 @@ class FlvRelay {
       }
 
       const tag = Buffer.from(this.parseBuf.subarray(0, totalTagLen));
-      this.parseBuf = this.parseBuf.subarray(totalTagLen);
+      this.parseBuf =
+        this.parseBuf.length === totalTagLen
+          ? Buffer.alloc(0)
+          : this.parseBuf.subarray(totalTagLen);
 
       if (tagType === 18) {
         this.scriptTag = tag;
@@ -281,7 +330,24 @@ class FlvRelay {
         this.avcSeqHeaderTag = tag;
       }
 
-      for (const client of this.clients) {
+      const isConfigTag = tagType === 18 || (isVideo && avcPacketType === 0);
+
+      for (const client of Array.from(this.clients)) {
+        if (
+          !client.res ||
+          client.res.destroyed ||
+          client.res.writableEnded ||
+          client.res.writableLength > CLIENT_HARD_BUFFER_BYTES
+        ) {
+          this.dropClient(client);
+          continue;
+        }
+
+        if (!isConfigTag && client.res.writableLength > CLIENT_SOFT_BUFFER_BYTES) {
+          client.waitingForKeyframe = true;
+          continue;
+        }
+
         if (!client.sentHeader && this.flvHeader) {
           this.safeWrite(client, this.flvHeader);
           if (this.scriptTag && tagType !== 18) this.safeWrite(client, this.scriptTag);

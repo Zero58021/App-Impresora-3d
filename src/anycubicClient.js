@@ -480,9 +480,6 @@ class AnycubicLanClient extends EventEmitter {
     if (!this.state.connected) {
       throw new Error('La impresora no está conectada');
     }
-    if (action === 'pause' || action === 'stop') {
-      this.lastUserPauseStopMs = Date.now();
-    }
     const enable = Boolean(on);
     this.publishWeb('light', 'control', {
       type: 2,

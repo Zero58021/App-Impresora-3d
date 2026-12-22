@@ -14,3 +14,7 @@ android-tablet-server/local.properties
 .DS_Store
 Thumbs.db
 *.log
+
+# Runtime secrets & local state
+ai_settings.json
+active_alert.json

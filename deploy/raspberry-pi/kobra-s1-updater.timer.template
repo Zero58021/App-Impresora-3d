@@ -1,0 +1,12 @@
+[Unit]
+Description=Comprobar actualizaciones de Kobra S1 Monitor cada 2 minutos
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+RandomizedDelaySec=15s
+Persistent=false
+Unit=kobra-s1-updater.service
+
+[Install]
+WantedBy=timers.target
