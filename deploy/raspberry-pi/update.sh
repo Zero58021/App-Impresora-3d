@@ -7,7 +7,8 @@ if ! flock -n 9; then
   exit 0
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 APP_DIR="${KOBRA_APP_DIR:-$(cd "$SCRIPT_DIR/../.." && pwd)}"
 FORCE=0
 if [[ "${1:-}" == "--force" ]]; then
